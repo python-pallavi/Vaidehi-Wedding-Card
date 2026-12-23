@@ -1,0 +1,178 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cormorant Garamond", Georgia, serif;
+  --font-editorial: "Playfair Display", Georgia, serif;
+  --font-marathi: "Noto Serif Devanagari", Georgia, serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+
+  --color-royal-maroon: #2a0810;
+  --color-royal-maroon-deep: #1b050a;
+  --color-royal-maroon-soft: #3d0c18;
+  --color-antique-gold: #d4af37;
+  --color-antique-gold-light: #e8cc72;
+  --color-antique-gold-muted: #9f7d23;
+  --color-vermillion: #a61c1c;
+  --color-paithani-green: #0f3d36;
+  --color-royal-plum: #34102f;
+  --color-haldi-amber: #b45309;
+  --color-floral-rose: #8e1e48;
+  --color-warm-ivory: #faf3e6;
+  --color-silk-cream: #f2e4cc;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-royal-maroon-deep);
+    color: var(--color-warm-ivory);
+    overflow-x: hidden;
+  }
+
+  body {
+    overflow-x: hidden;
+    min-height: 100svh;
+  }
+
+  h1, h2, h3, .text-balance-heading {
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 2px solid #e8cc72;
+    outline-offset: 3px;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-editorial {
+  font-family: var(--font-editorial);
+}
+
+.font-marathi {
+  font-family: var(--font-marathi);
+}
+
+.gold-foil-text {
+  background: linear-gradient(
+    180deg,
+    #f6e3a2 0%,
+    #e2be5f 42%,
+    #b98e29 78%,
+    #edd181 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.royal-ornament-rule {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    rgba(212, 175, 55, 0) 0%,
+    rgba(212, 175, 55, 0.72) 50%,
+    rgba(212, 175, 55, 0) 100%
+  );
+}
+
+.royal-frame-border {
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  box-shadow:
+    inset 0 0 0 1px rgba(212, 175, 55, 0.14),
+    0 24px 64px -20px rgba(0, 0, 0, 0.65);
+}
+
+.peshwai-lattice {
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(212, 175, 55, 0.08) 0%, transparent 45%),
+    radial-gradient(circle at 80% 80%, rgba(166, 28, 28, 0.12) 0%, transparent 50%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(212, 175, 55, 0.025) 0px,
+      rgba(212, 175, 55, 0.025) 1px,
+      transparent 1px,
+      transparent 28px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(212, 175, 55, 0.025) 0px,
+      rgba(212, 175, 55, 0.025) 1px,
+      transparent 1px,
+      transparent 28px
+    );
+}
+
+.ivory-parchment {
+  background:
+    radial-gradient(circle at 50% 0%, rgba(212, 175, 55, 0.13) 0%, transparent 55%),
+    linear-gradient(180deg, #fcf6eb 0%, #f4e8d1 100%);
+}
+
+@keyframes petal-drift {
+  0% {
+    transform: translate3d(0, -12vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.92;
+  }
+  88% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(var(--petal-drift-x, 48px), 108vh, 0) rotate(var(--petal-rot, 320deg));
+    opacity: 0;
+  }
+}
+
+@keyframes ember-rise {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.8);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate3d(var(--ember-x, 12px), -140px, 0) scale(1.1);
+    opacity: 0;
+  }
+}
+
+.animate-petal-drift {
+  animation: petal-drift var(--petal-duration, 12s) linear var(--petal-delay, 0s) infinite;
+}
+
+.animate-ember-rise {
+  animation: ember-rise var(--ember-duration, 7s) ease-out var(--ember-delay, 0s) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+  .animate-petal-drift,
+  .animate-ember-rise {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+}
+
+@media print {
+  body {
+    background: #fcf6eb !important;
+    color: #2a0810 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  #invitation {
+    min-height: auto !important;
+    padding: 16px !important;
+    background: #fcf6eb !important;
+  }
+}

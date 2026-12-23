@@ -1,0 +1,6 @@
+{
+  "name": "Vaidehi & Aniruddha — Royal Maharashtrian Wedding Invitation",
+  "description": "An interactive, cinematic Marathi & English wedding invitation celebrating the Shubh Vivah of Vaidehi Jahagirdar and Aniruddha Tapkire on 27 January 2027 at Eternia Banquet Hall, Nagpur.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
