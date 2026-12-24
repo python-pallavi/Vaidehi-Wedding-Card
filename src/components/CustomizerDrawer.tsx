@@ -1,26 +1,50 @@
-import { useEffect, useState } from 'react';
-import { X, RotateCcw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { X, RotateCcw, Settings2, Music2 } from 'lucide-react';
 import {
   CustomWeddingDetails,
   DEFAULT_CUSTOM_DETAILS,
 } from '../data/weddingData';
+import { ManageMusicSection, ManageMusicSectionProps } from './MusicControlsDrawer';
+
+export type OwnerEditFocusSection = 'family' | 'music';
 
 export function CustomizerDrawer({
   open,
+  initialSection = 'family',
   details,
+  musicProps,
   onClose,
   onSave,
 }: {
   open: boolean;
+  initialSection?: OwnerEditFocusSection;
   details: CustomWeddingDetails;
+  musicProps: Omit<ManageMusicSectionProps, 'active'>;
   onClose: () => void;
   onSave: (next: CustomWeddingDetails) => void;
 }) {
   const [draft, setDraft] = useState<CustomWeddingDetails>(details);
+  const [activeTab, setActiveTab] = useState<OwnerEditFocusSection>(initialSection);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const familySectionRef = useRef<HTMLFormElement>(null);
+  const musicSectionRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     setDraft(details);
   }, [details, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    setActiveTab(initialSection);
+    const timer = window.setTimeout(() => {
+      if (initialSection === 'music' && musicSectionRef.current) {
+        musicSectionRef.current.scrollIntoView({ behavior: 'auto', block: 'start' });
+      } else if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = 0;
+      }
+    }, 30);
+    return () => window.clearTimeout(timer);
+  }, [open, initialSection]);
 
   useEffect(() => {
     if (!open) return;
@@ -46,38 +70,105 @@ export function CustomizerDrawer({
     onClose();
   };
 
+  const jumpToSection = (section: OwnerEditFocusSection) => {
+    setActiveTab(section);
+    if (section === 'music' && musicSectionRef.current) {
+      musicSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else if (familySectionRef.current) {
+      familySectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
   return (
     <div
       className="no-print fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-label="Update family and venue details"
+      aria-label="Edit invitation details and music"
       onClick={onClose}
     >
       <div
+        ref={scrollContainerRef}
         className="relative h-full w-full max-w-md overflow-y-auto border-l border-[#d4af37]/45 bg-[#22060d] text-[#faf3e6] shadow-2xl p-6 sm:p-8"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-4 pb-5 border-b border-[#d4af37]/25">
+        <div className="flex items-start justify-between gap-4 pb-4 border-b border-[#d4af37]/25">
           <div>
             <p className="font-marathi text-sm text-[#e8cc72]">
-              परिवार आणि स्थळ माहिती
+              परिवार, स्थळ आणि संगीत
             </p>
             <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#faf3e6]">
-              Family Details
+              Owner Edit Panel
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close family details panel"
+            aria-label="Close owner edit panel"
             className="flex h-10 w-10 items-center justify-center rounded-full border border-[#d4af37]/45 text-[#e8cc72] hover:border-[#faf3e6] cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-7">
+        {/* Clear Quick-Jump Navigation Alongside Both Sections */}
+        <div
+          className="mt-4 grid grid-cols-2 gap-2"
+          role="navigation"
+          aria-label="Owner edit sections"
+        >
+          <button
+            type="button"
+            onClick={() => jumpToSection('family')}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium tracking-[0.06em] transition cursor-pointer ${
+              activeTab === 'family'
+                ? 'border-[#e8cc72] bg-[#3a0d18] text-[#fae49d]'
+                : 'border-[#d4af37]/30 bg-[#180408] text-[#f2e4cc]/80 hover:border-[#e8cc72]/60'
+            }`}
+          >
+            <Settings2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Family Details</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => jumpToSection('music')}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium tracking-[0.06em] transition cursor-pointer ${
+              activeTab === 'music'
+                ? 'border-[#e8cc72] bg-[#3a0d18] text-[#fae49d]'
+                : 'border-[#d4af37]/30 bg-[#180408] text-[#f2e4cc]/80 hover:border-[#e8cc72]/60'
+            }`}
+          >
+            <Music2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Manage Music</span>
+          </button>
+        </div>
+
+        {/* Always-Visible Manage Music Section Right Inside Owner Edit Panel */}
+        <section
+          ref={musicSectionRef}
+          id="owner-manage-music"
+          aria-label="Manage Music"
+          className="mt-6 pt-5 pb-6 border-t border-b border-[#d4af37]/30 scroll-mt-6"
+        >
+          <ManageMusicSection active={open} {...musicProps} />
+        </section>
+
+        {/* Family & Venue Details Editing Options */}
+        <form
+          ref={familySectionRef}
+          id="owner-family-details"
+          onSubmit={handleSubmit}
+          className="mt-6 space-y-7 scroll-mt-6"
+        >
+          <div>
+            <h3 className="text-xs tracking-[0.2em] uppercase text-[#e8cc72] font-semibold">
+              Family Details
+            </h3>
+            <p className="mt-1 text-xs text-[#f2e4cc]/70">
+              Update parent names or optional venue notes.
+            </p>
+          </div>
+
           <fieldset className="space-y-3.5">
             <legend className="text-xs tracking-[0.2em] uppercase text-[#e8cc72] font-medium">
               Jahagirdar Family (Bride)
@@ -172,7 +263,7 @@ export function CustomizerDrawer({
                 type="submit"
                 className="border border-[#e8cc72] bg-[#d4af37] px-5 py-2 text-xs font-semibold tracking-[0.16em] uppercase text-[#1b050a] hover:bg-[#e8cc72] cursor-pointer"
               >
-                Save
+                Save Details
               </button>
             </div>
           </div>

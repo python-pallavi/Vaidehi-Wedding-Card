@@ -12,7 +12,8 @@ export interface UploadedMusicRecord {
   url: string | null;
   volume: number;
   loop: boolean;
-  source: 'project' | 'local' | 'default';
+  source: 'project' | 'default';
+  fileMissing?: boolean;
 }
 
 export const ALLOWED_AUDIO_EXTENSIONS = ['mp3', 'wav', 'm4a', 'aac'] as const;
@@ -20,9 +21,6 @@ export type AllowedAudioExt = (typeof ALLOWED_AUDIO_EXTENSIONS)[number];
 export const MAX_AUDIO_FILE_BYTES = 20 * 1024 * 1024; // 20 MB
 
 const SETTINGS_LOCAL_KEY = 'vaidehi_aniruddha_music_settings_v1';
-const IDB_NAME = 'vaidehi_aniruddha_music_db';
-const IDB_STORE = 'tracks';
-const IDB_KEY = 'primary_wedding_music';
 
 const EXT_MIME_MAP: Record<AllowedAudioExt, string> = {
   mp3: 'audio/mpeg',
@@ -30,15 +28,6 @@ const EXT_MIME_MAP: Record<AllowedAudioExt, string> = {
   m4a: 'audio/mp4',
   aac: 'audio/aac',
 };
-
-interface LocalTrackBlob {
-  blob: Blob;
-  fileName: string;
-  ext: AllowedAudioExt;
-  mimeType: string;
-  size: number;
-  updatedAt: string;
-}
 
 export function formatFileSize(bytes: number | null | undefined): string {
   if (!bytes || bytes <= 0) return '';
@@ -71,7 +60,7 @@ export function validateAudioFile(
   if (!matchedExt) {
     return {
       ok: false,
-      error: 'Unsupported format. Please select an MP3, WAV, M4A, or AAC audio file.',
+      error: 'Unsupported format. Please select an MP3, WAV, or M4A audio file.',
     };
   }
 
@@ -99,17 +88,17 @@ export function validateAudioFile(
 export function loadLocalMusicSettings(): MusicSettings {
   try {
     const raw = window.localStorage.getItem(SETTINGS_LOCAL_KEY);
-    if (!raw) return { volume: 0.72, loop: true };
+    if (!raw) return { volume: 0.78, loop: true };
     const parsed = JSON.parse(raw) as Partial<MusicSettings>;
     return {
       volume:
         typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)
           ? Math.max(0, Math.min(1, parsed.volume))
-          : 0.72,
+          : 0.78,
       loop: typeof parsed.loop === 'boolean' ? parsed.loop : true,
     };
   } catch {
-    return { volume: 0.72, loop: true };
+    return { volume: 0.78, loop: true };
   }
 }
 
@@ -121,181 +110,113 @@ export function saveLocalMusicSettings(settings: MusicSettings): void {
   }
 }
 
-function openTrackDb(): Promise<IDBDatabase | null> {
-  return new Promise((resolve) => {
-    if (typeof window === 'undefined' || !('indexedDB' in window)) {
-      resolve(null);
-      return;
-    }
-    try {
-      const req = window.indexedDB.open(IDB_NAME, 1);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains(IDB_STORE)) {
-          db.createObjectStore(IDB_STORE);
-        }
-      };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
-}
-
-async function saveTrackToIdb(record: LocalTrackBlob): Promise<void> {
-  const db = await openTrackDb();
-  if (!db) return;
-  await new Promise<void>((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
-      tx.objectStore(IDB_STORE).put(record, IDB_KEY);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
-}
-
-async function loadTrackFromIdb(): Promise<LocalTrackBlob | null> {
-  const db = await openTrackDb();
-  if (!db) return null;
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, 'readonly');
-      const req = tx.objectStore(IDB_STORE).get(IDB_KEY);
-      req.onsuccess = () => resolve((req.result as LocalTrackBlob | undefined) ?? null);
-      req.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
-}
-
-async function clearTrackFromIdb(): Promise<void> {
-  const db = await openTrackDb();
-  if (!db) return;
-  await new Promise<void>((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
-      tx.objectStore(IDB_STORE).delete(IDB_KEY);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
+async function checkAudioAssetExists(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+    if (!res.ok) return false;
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    return !contentType.includes('text/html');
+  } catch {
+    return false;
+  }
 }
 
 /**
- * Loads active wedding music configuration on startup.
- * Checks published server file (`/uploads/music-settings.json` / `/api/music/status`) first
- * so all visitors hear the uploaded music, and falls back to browser IndexedDB if needed.
+ * Loads the single permanent wedding music configuration published by the owner.
+ * Reads `/api/music/status` when in owner edit mode (for instant disk verification)
+ * and reads static `/uploads/music-settings.json` first for public guests so
+ * Cloudflare Pages and other static hosts incur zero API 404 console errors.
  */
-export async function loadActiveMusicRecord(): Promise<{
-  record: UploadedMusicRecord;
-  objectUrlToRevoke: string | null;
-}> {
+export async function loadActiveMusicRecord(isHostMode = false): Promise<UploadedMusicRecord> {
   const localPrefs = loadLocalMusicSettings();
+  const endpoints = isHostMode
+    ? ['/api/music/status', '/uploads/music-settings.json']
+    : ['/uploads/music-settings.json', '/api/music/status'];
 
-  // 1) Try published project asset / API status
-  for (const endpoint of ['/api/music/status', '/uploads/music-settings.json']) {
+  for (const endpoint of endpoints) {
     try {
       const res = await fetch(endpoint, { cache: 'no-store' });
       if (!res.ok) continue;
       const contentType = res.headers.get('content-type') || '';
       if (!contentType.includes('json')) continue;
-      const data = (await res.json()) as Partial<UploadedMusicRecord>;
+      const data = (await res.json()) as Partial<UploadedMusicRecord> & {
+        fileMissing?: boolean;
+      };
+
+      const volume =
+        typeof data.volume === 'number' && Number.isFinite(data.volume)
+          ? Math.max(0, Math.min(1, data.volume))
+          : localPrefs.volume;
+      const loop = typeof data.loop === 'boolean' ? data.loop : true;
+
       if (data.enabled && data.url) {
+        let missing = Boolean(data.fileMissing);
+        if (!missing && endpoint === '/uploads/music-settings.json' && isHostMode) {
+          missing = !(await checkAudioAssetExists(data.url));
+        }
+
         return {
-          record: {
-            enabled: true,
-            fileName: data.fileName ?? 'Custom Wedding Music',
-            ext: data.ext ?? null,
-            mimeType: data.mimeType ?? 'audio/mpeg',
-            size: data.size ?? null,
-            url: data.url,
-            volume:
-              typeof data.volume === 'number' && Number.isFinite(data.volume)
-                ? Math.max(0, Math.min(1, data.volume))
-                : localPrefs.volume,
-            loop: typeof data.loop === 'boolean' ? data.loop : localPrefs.loop,
-            source: 'project',
-          },
-          objectUrlToRevoke: null,
+          enabled: true,
+          fileName: data.fileName ?? 'Wedding Soundtrack',
+          ext: data.ext ?? null,
+          mimeType: data.mimeType ?? 'audio/mpeg',
+          size: data.size ?? null,
+          url: missing ? null : data.url,
+          volume,
+          loop,
+          source: 'project',
+          fileMissing: missing,
         };
       }
-      // Server/static config exists and explicitly disabled -> still check local IDB fallback
-      break;
+
+      return {
+        enabled: false,
+        fileName: null,
+        ext: null,
+        mimeType: null,
+        size: null,
+        url: null,
+        volume,
+        loop,
+        source: 'default',
+        fileMissing: false,
+      };
     } catch {
       // Try next endpoint
     }
   }
 
-  // 2) Fallback: check IndexedDB local upload
-  const localTrack = await loadTrackFromIdb();
-  if (localTrack?.blob) {
-    const objectUrl = URL.createObjectURL(localTrack.blob);
-    return {
-      record: {
-        enabled: true,
-        fileName: localTrack.fileName,
-        ext: localTrack.ext,
-        mimeType: localTrack.mimeType,
-        size: localTrack.size,
-        url: objectUrl,
-        volume: localPrefs.volume,
-        loop: localPrefs.loop,
-        source: 'local',
-      },
-      objectUrlToRevoke: objectUrl,
-    };
-  }
-
   return {
-    record: {
-      enabled: false,
-      fileName: null,
-      ext: null,
-      mimeType: null,
-      size: null,
-      url: null,
-      volume: localPrefs.volume,
-      loop: localPrefs.loop,
-      source: 'default',
-    },
-    objectUrlToRevoke: null,
+    enabled: false,
+    fileName: null,
+    ext: null,
+    mimeType: null,
+    size: null,
+    url: null,
+    volume: localPrefs.volume,
+    loop: true,
+    source: 'default',
+    fileMissing: false,
   };
 }
 
 /**
- * Persists an uploaded audio file to BOTH the workspace server (`public/uploads/...`,
- * included in published builds) AND browser IndexedDB (instant offline resilience).
+ * Permanently saves the uploaded audio file to `public/uploads/` (and `dist/uploads/`
+ * if built) via `/api/music` so it is included in the published website for all guests.
+ * Throws a clear error if permanent saving fails — never pretends a browser-only copy is permanent.
  */
 export async function saveUploadedWeddingMusic(
   file: File,
   ext: AllowedAudioExt,
   mimeType: string,
   settings: MusicSettings,
-): Promise<{
-  record: UploadedMusicRecord;
-  objectUrlToRevoke: string | null;
-}> {
+): Promise<UploadedMusicRecord> {
   saveLocalMusicSettings(settings);
-  await saveTrackToIdb({
-    blob: file,
-    fileName: file.name,
-    ext,
-    mimeType,
-    size: file.size,
-    updatedAt: new Date().toISOString(),
-  });
 
-  // Upload to server so it lives in public/uploads/ and works in the published invitation
+  let res: Response;
   try {
     const buffer = await file.arrayBuffer();
-    const res = await fetch('/api/music', {
+    res = await fetch('/api/music', {
       method: 'POST',
       headers: {
         'Content-Type': mimeType || 'application/octet-stream',
@@ -306,69 +227,85 @@ export async function saveUploadedWeddingMusic(
       },
       body: buffer,
     });
-
-    if (res.ok) {
-      const data = (await res.json()) as UploadedMusicRecord;
-      if (data.url) {
-        return {
-          record: {
-            enabled: true,
-            fileName: data.fileName ?? file.name,
-            ext: data.ext ?? ext,
-            mimeType: data.mimeType ?? mimeType,
-            size: data.size ?? file.size,
-            url: data.url,
-            volume: settings.volume,
-            loop: settings.loop,
-            source: 'project',
-          },
-          objectUrlToRevoke: null,
-        };
-      }
-    }
   } catch {
-    // Fallback cleanly to local IndexedDB copy below
+    throw new Error(
+      'Unable to save this music permanently. Make sure you are running the invitation editor server (not a static preview) and try again.',
+    );
   }
 
-  const objectUrl = URL.createObjectURL(file);
+  let data: (Partial<UploadedMusicRecord> & { error?: string; savedToProject?: boolean }) | null =
+    null;
+  try {
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType.includes('json')) {
+      data = (await res.json()) as Partial<UploadedMusicRecord> & {
+        error?: string;
+        savedToProject?: boolean;
+      };
+    }
+  } catch {
+    data = null;
+  }
+
+  if (!res.ok) {
+    throw new Error(
+      data?.error ||
+        'Could not save your music permanently to the invitation project. Please try again.',
+    );
+  }
+
+  if (!data?.savedToProject || !data.url) {
+    throw new Error(
+      'The upload did not complete permanently on the server. Please verify you are on the editable workspace URL and try again.',
+    );
+  }
+
   return {
-    record: {
-      enabled: true,
-      fileName: file.name,
-      ext,
-      mimeType,
-      size: file.size,
-      url: objectUrl,
-      volume: settings.volume,
-      loop: settings.loop,
-      source: 'local',
-    },
-    objectUrlToRevoke: objectUrl,
+    enabled: true,
+    fileName: data.fileName ?? file.name,
+    ext: data.ext ?? ext,
+    mimeType: data.mimeType ?? mimeType,
+    size: data.size ?? file.size,
+    url: data.url,
+    volume: settings.volume,
+    loop: settings.loop,
+    source: 'project',
+    fileMissing: false,
   };
 }
 
-export async function persistMusicSettings(settings: MusicSettings): Promise<void> {
+export async function persistMusicSettings(settings: MusicSettings): Promise<boolean> {
   saveLocalMusicSettings(settings);
   try {
-    await fetch('/api/music/settings', {
+    const res = await fetch('/api/music/settings', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(settings),
     });
+    return res.ok;
   } catch {
-    // Local settings already saved
+    return false;
   }
 }
 
 export async function removeUploadedWeddingMusic(
   settings: MusicSettings,
 ): Promise<UploadedMusicRecord> {
-  await clearTrackFromIdb();
+  let res: Response;
   try {
-    await fetch('/api/music', { method: 'DELETE' });
+    res = await fetch('/api/music', { method: 'DELETE' });
   } catch {
-    // Ignore if running in static hosting
+    throw new Error(
+      'Could not remove the uploaded music permanently. Please try again from the editor server.',
+    );
   }
+
+  if (!res.ok) {
+    throw new Error(
+      'Could not remove the uploaded music permanently from the invitation project.',
+    );
+  }
+
   return {
     enabled: false,
     fileName: null,
@@ -379,5 +316,6 @@ export async function removeUploadedWeddingMusic(
     volume: settings.volume,
     loop: settings.loop,
     source: 'default',
+    fileMissing: false,
   };
 }

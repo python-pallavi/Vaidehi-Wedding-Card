@@ -10,6 +10,7 @@ const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 const UPLOADS_DIR = path.resolve(__dirname, 'public', 'uploads');
+const DIST_UPLOADS_DIR = path.resolve(__dirname, 'dist', 'uploads');
 const SETTINGS_FILE = path.join(UPLOADS_DIR, 'music-settings.json');
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024; // 20 MB
 
@@ -34,6 +35,31 @@ interface StoredMusicSettings {
 
 function ensureUploadsDir(): void {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+}
+
+function hasDistDir(): boolean {
+  return fs.existsSync(path.resolve(__dirname, 'dist'));
+}
+
+function syncUploadsToDist(): void {
+  if (!hasDistDir()) return;
+  try {
+    fs.mkdirSync(DIST_UPLOADS_DIR, { recursive: true });
+    for (const ext of Object.keys(ALLOWED_EXT_TO_MIME)) {
+      const distCandidate = path.join(DIST_UPLOADS_DIR, `custom-wedding-music.${ext}`);
+      const pubCandidate = path.join(UPLOADS_DIR, `custom-wedding-music.${ext}`);
+      if (fs.existsSync(pubCandidate)) {
+        fs.copyFileSync(pubCandidate, distCandidate);
+      } else if (fs.existsSync(distCandidate)) {
+        fs.unlinkSync(distCandidate);
+      }
+    }
+    if (fs.existsSync(SETTINGS_FILE)) {
+      fs.copyFileSync(SETTINGS_FILE, path.join(DIST_UPLOADS_DIR, 'music-settings.json'));
+    }
+  } catch {
+    // Best-effort sync; primary persistence is always public/uploads
+  }
 }
 
 function defaultSettings(): StoredMusicSettings {
@@ -72,9 +98,23 @@ function readSettings(): StoredMusicSettings {
   }
 }
 
+function isAudioFilePresent(settings: StoredMusicSettings): boolean {
+  if (!settings.enabled || !settings.url) return false;
+  const cleanUrlPath = settings.url.split('?')[0];
+  const baseName = path.basename(cleanUrlPath);
+  if (!baseName) return false;
+  const fullPath = path.join(UPLOADS_DIR, baseName);
+  try {
+    return fs.existsSync(fullPath) && fs.statSync(fullPath).size > 0;
+  } catch {
+    return false;
+  }
+}
+
 function writeSettings(next: StoredMusicSettings): void {
   ensureUploadsDir();
   fs.writeFileSync(SETTINGS_FILE, JSON.stringify(next, null, 2), 'utf-8');
+  syncUploadsToDist();
 }
 
 function removeExistingAudioFiles(): void {
@@ -89,6 +129,7 @@ function removeExistingAudioFiles(): void {
       }
     }
   }
+  syncUploadsToDist();
 }
 
 function sanitizeDisplayFileName(raw: string, ext: string): string {
@@ -120,13 +161,19 @@ async function startServer(): Promise<void> {
 
   app.get('/api/music/status', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json(readSettings());
+    const settings = readSettings();
+    const exists = isAudioFilePresent(settings);
+    res.json({
+      ...settings,
+      fileMissing: Boolean(settings.enabled && settings.url && !exists),
+      savedToProject: exists,
+    });
   });
 
   app.post(
     '/api/music',
     express.raw({
-      type: ['audio/*', 'application/octet-stream'],
+      type: ['audio/*', 'application/octet-stream', 'video/mp4'],
       limit: MAX_UPLOAD_BYTES + 1024,
     }),
     (req, res) => {
@@ -176,13 +223,21 @@ async function startServer(): Promise<void> {
         const targetPath = path.join(UPLOADS_DIR, safeFileName);
         fs.writeFileSync(targetPath, req.body);
 
+        const writtenStats = fs.statSync(targetPath);
+        if (writtenStats.size !== req.body.length) {
+          res.status(500).json({
+            error: 'The uploaded audio file could not be verified on disk. Please try again.',
+          });
+          return;
+        }
+
         const ts = Date.now();
         const nextSettings: StoredMusicSettings = {
           enabled: true,
           fileName: safeDisplayName,
           ext,
           mimeType: ALLOWED_EXT_TO_MIME[ext],
-          size: req.body.length,
+          size: writtenStats.size,
           url: `/uploads/${safeFileName}?v=${ts}`,
           volume,
           loop,
@@ -192,11 +247,12 @@ async function startServer(): Promise<void> {
 
         res.json({
           ...nextSettings,
+          fileMissing: false,
           savedToProject: true,
         });
       } catch {
         res.status(500).json({
-          error: 'Could not save the uploaded audio file. Please try again.',
+          error: 'Could not save the uploaded audio file permanently. Please try again.',
         });
       }
     },
@@ -216,7 +272,11 @@ async function startServer(): Promise<void> {
         updatedAt: new Date().toISOString(),
       };
       writeSettings(next);
-      res.json(next);
+      res.json({
+        ...next,
+        fileMissing: Boolean(next.enabled && next.url && !isAudioFilePresent(next)),
+        savedToProject: isAudioFilePresent(next),
+      });
     } catch {
       res.status(500).json({ error: 'Could not update music settings.' });
     }
@@ -232,14 +292,21 @@ async function startServer(): Promise<void> {
         loop: current.loop,
       };
       writeSettings(next);
-      res.json(next);
+      res.json({
+        ...next,
+        fileMissing: false,
+        savedToProject: false,
+      });
     } catch {
-      res.status(500).json({ error: 'Could not remove the uploaded music.' });
+      res.status(500).json({ error: 'Could not remove the uploaded music permanently.' });
     }
   });
 
-  // Serve persisted uploads immediately in both dev and production
+  // Serve persisted uploads immediately in both dev and production, and return 404 (not index.html) when absent
   app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '1d' }));
+  app.use('/uploads', (_req, res) => {
+    res.status(404).type('text/plain').send('Uploaded asset not found');
+  });
 
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');

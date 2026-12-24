@@ -22,41 +22,51 @@ import { SceneVenue } from './components/SceneVenue';
 import { SceneFamilies } from './components/SceneFamilies';
 import { SceneRitualSlides } from './components/SceneRitualSlides';
 import { SceneClosing } from './components/SceneClosing';
-import { CustomizerDrawer } from './components/CustomizerDrawer';
-import { MusicControlsDrawer } from './components/MusicControlsDrawer';
+import { CustomizerDrawer, OwnerEditFocusSection } from './components/CustomizerDrawer';
 import { GrandOpeningOverlay } from './components/GrandOpeningOverlay';
 
 const INITIAL_LOCAL_MUSIC = loadLocalMusicSettings();
 
+const EMPTY_MUSIC_RECORD: UploadedMusicRecord = {
+  enabled: false,
+  fileName: null,
+  ext: null,
+  mimeType: null,
+  size: null,
+  url: null,
+  volume: INITIAL_LOCAL_MUSIC.volume,
+  loop: INITIAL_LOCAL_MUSIC.loop,
+  source: 'default',
+  fileMissing: false,
+};
+
 export default function App() {
   const [isPlaying, setIsPlaying] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [activeSceneId, setActiveSceneId] = useState('opening');
-  const [customizerOpen, setCustomizerOpen] = useState(false);
-  const [musicDrawerOpen, setMusicDrawerOpen] = useState(false);
+  const [ownerPanelOpen, setOwnerPanelOpen] = useState(false);
+  const [ownerPanelSection, setOwnerPanelSection] = useState<OwnerEditFocusSection>('family');
   const [isSavingMusic, setIsSavingMusic] = useState(false);
   const [musicVolume, setMusicVolume] = useState(INITIAL_LOCAL_MUSIC.volume);
   const [musicLoop, setMusicLoop] = useState(INITIAL_LOCAL_MUSIC.loop);
-  const [musicRecord, setMusicRecord] = useState<UploadedMusicRecord>({
-    enabled: false,
-    fileName: null,
-    ext: null,
-    mimeType: null,
-    size: null,
-    url: null,
-    volume: INITIAL_LOCAL_MUSIC.volume,
-    loop: INITIAL_LOCAL_MUSIC.loop,
-    source: 'default',
+  const [isHostMode] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('edit') === 'true';
   });
-  const ownedObjectUrlRef = useRef<string | null>(null);
+  const [musicRecord, setMusicRecord] = useState<UploadedMusicRecord>(EMPTY_MUSIC_RECORD);
+  const guestPausedRef = useRef(false);
 
   const [customDetails, setCustomDetails] = useState<CustomWeddingDetails>(() =>
     loadCustomDetails(),
   );
 
-  // Sync live audio play/pause status
+  // Sync live audio play/pause, autoplay-blocked & error state
   useEffect(() => {
-    const unsubscribe = weddingAudio.subscribe((playing) => {
-      setIsPlaying(playing);
+    const unsubscribe = weddingAudio.subscribe((snap) => {
+      setIsPlaying(snap.playing);
+      setAutoplayBlocked(snap.autoplayBlocked);
+      setPlaybackError(snap.error);
     });
     return () => {
       unsubscribe();
@@ -64,34 +74,57 @@ export default function App() {
     };
   }, []);
 
-  // Load saved/published uploaded wedding music on startup
+  // Load permanent owner music configuration & attempt automatic playback
   useEffect(() => {
     let active = true;
-    void loadActiveMusicRecord().then(({ record, objectUrlToRevoke }) => {
-      if (!active) {
-        if (objectUrlToRevoke) URL.revokeObjectURL(objectUrlToRevoke);
-        return;
-      }
-      if (ownedObjectUrlRef.current && ownedObjectUrlRef.current !== objectUrlToRevoke) {
-        URL.revokeObjectURL(ownedObjectUrlRef.current);
-      }
-      ownedObjectUrlRef.current = objectUrlToRevoke;
+    void loadActiveMusicRecord(isHostMode).then((record) => {
+      if (!active) return;
       setMusicRecord(record);
       setMusicVolume(record.volume);
       setMusicLoop(record.loop);
       weddingAudio.setVolume(record.volume);
       weddingAudio.setLoop(record.loop);
-      weddingAudio.setCustomTrack(record.enabled ? record.url : null, false);
+
+      if (record.enabled && record.url && !record.fileMissing) {
+        weddingAudio.setTrackUrl(record.url, false);
+        if (!guestPausedRef.current) {
+          void weddingAudio.tryAutoplay();
+        }
+      } else {
+        weddingAudio.setTrackUrl(null, false);
+      }
     });
 
     return () => {
       active = false;
-      if (ownedObjectUrlRef.current) {
-        URL.revokeObjectURL(ownedObjectUrlRef.current);
-        ownedObjectUrlRef.current = null;
-      }
     };
-  }, []);
+  }, [isHostMode]);
+
+  // When a browser blocks autoplay, unlock playback automatically on the visitor's first interaction
+  useEffect(() => {
+    if (
+      !autoplayBlocked ||
+      isPlaying ||
+      !musicRecord.enabled ||
+      !musicRecord.url ||
+      musicRecord.fileMissing ||
+      guestPausedRef.current
+    ) {
+      return undefined;
+    }
+
+    const unlock = () => {
+      if (guestPausedRef.current) return;
+      weddingAudio.start();
+    };
+
+    window.addEventListener('pointerdown', unlock, { once: true, capture: true });
+    window.addEventListener('keydown', unlock, { once: true, capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock, { capture: true });
+      window.removeEventListener('keydown', unlock, { capture: true });
+    };
+  }, [autoplayBlocked, isPlaying, musicRecord.enabled, musicRecord.url, musicRecord.fileMissing]);
 
   // Track active slide for the right-edge progress rail
   useEffect(() => {
@@ -124,12 +157,20 @@ export default function App() {
   }, []);
 
   const handleToggleAudio = useCallback(() => {
-    weddingAudio.toggle();
+    if (weddingAudio.isPlaying()) {
+      guestPausedRef.current = true;
+      weddingAudio.stop();
+    } else {
+      guestPausedRef.current = false;
+      weddingAudio.start();
+    }
   }, []);
 
   const handleStartCelebration = useCallback(() => {
-    weddingAudio.start();
-  }, []);
+    if (!guestPausedRef.current && musicRecord.enabled && musicRecord.url && !musicRecord.fileMissing) {
+      weddingAudio.start();
+    }
+  }, [musicRecord.enabled, musicRecord.url, musicRecord.fileMissing]);
 
   const handleVolumeChange = useCallback(
     (next: number) => {
@@ -153,20 +194,15 @@ export default function App() {
     async (file: File, ext: AllowedAudioExt, mimeType: string) => {
       setIsSavingMusic(true);
       try {
-        const { record, objectUrlToRevoke } = await saveUploadedWeddingMusic(
-          file,
-          ext,
-          mimeType,
-          { volume: musicVolume, loop: musicLoop },
-        );
-        if (ownedObjectUrlRef.current && ownedObjectUrlRef.current !== objectUrlToRevoke) {
-          URL.revokeObjectURL(ownedObjectUrlRef.current);
-        }
-        ownedObjectUrlRef.current = objectUrlToRevoke;
+        const record = await saveUploadedWeddingMusic(file, ext, mimeType, {
+          volume: musicVolume,
+          loop: musicLoop,
+        });
+        guestPausedRef.current = false;
         setMusicRecord(record);
         weddingAudio.setVolume(record.volume);
         weddingAudio.setLoop(record.loop);
-        weddingAudio.setCustomTrack(record.url, true);
+        weddingAudio.setTrackUrl(record.url, false);
       } finally {
         setIsSavingMusic(false);
       }
@@ -181,12 +217,8 @@ export default function App() {
         volume: musicVolume,
         loop: musicLoop,
       });
-      if (ownedObjectUrlRef.current) {
-        URL.revokeObjectURL(ownedObjectUrlRef.current);
-        ownedObjectUrlRef.current = null;
-      }
       setMusicRecord(next);
-      weddingAudio.setCustomTrack(null, false);
+      weddingAudio.setTrackUrl(null, false);
     } finally {
       setIsSavingMusic(false);
     }
@@ -197,6 +229,13 @@ export default function App() {
     saveCustomDetails(next);
   }, []);
 
+  const openOwnerPanel = useCallback((section: OwnerEditFocusSection) => {
+    setOwnerPanelSection(section);
+    setOwnerPanelOpen(true);
+  }, []);
+
+  const hasPlayableMusic = Boolean(musicRecord.enabled && musicRecord.url && !musicRecord.fileMissing);
+
   return (
     <div className="relative min-h-[100svh] bg-[#1b050a] text-[#faf3e6]">
       {/* Minimal Traditional Ribbon-Cutting & Silk Stage-Curtain Opening */}
@@ -205,14 +244,17 @@ export default function App() {
       {/* Persistent Upper-Right Real-Time IST Countdown */}
       <FloatingCountdownWidget onJumpToDetails={() => scrollToScene('details')} />
 
-      {/* Right-Edge Slide Navigation, Family Details, Upload Your Music & Audio Toggle */}
+      {/* Right-Edge Slide Navigation & Audio Toggle (edit buttons hidden from public view) */}
       <FloatingControls
         isPlaying={isPlaying}
+        autoplayBlocked={autoplayBlocked}
+        hasMusic={hasPlayableMusic}
         onToggleAudio={handleToggleAudio}
-        onOpenCustomizer={() => setCustomizerOpen(true)}
-        onOpenMusicSettings={() => setMusicDrawerOpen(true)}
+        onOpenCustomizer={() => openOwnerPanel('family')}
+        onOpenMusicSettings={() => openOwnerPanel('music')}
         activeSceneId={activeSceneId}
         onNavigateScene={scrollToScene}
+        showHostControls={isHostMode}
       />
 
       <main>
@@ -235,27 +277,28 @@ export default function App() {
         <SceneClosing />
       </main>
 
-      <CustomizerDrawer
-        open={customizerOpen}
-        details={customDetails}
-        onClose={() => setCustomizerOpen(false)}
-        onSave={handleSaveDetails}
-      />
-
-      <MusicControlsDrawer
-        open={musicDrawerOpen}
-        musicRecord={musicRecord}
-        isPlaying={isPlaying}
-        volume={musicVolume}
-        loop={musicLoop}
-        isSaving={isSavingMusic}
-        onClose={() => setMusicDrawerOpen(false)}
-        onTogglePlay={handleToggleAudio}
-        onVolumeChange={handleVolumeChange}
-        onLoopChange={handleLoopChange}
-        onApplyUpload={handleApplyUpload}
-        onRemoveUpload={handleRemoveUpload}
-      />
+      {isHostMode && (
+        <CustomizerDrawer
+          open={ownerPanelOpen}
+          initialSection={ownerPanelSection}
+          details={customDetails}
+          musicProps={{
+            musicRecord,
+            isPlaying,
+            volume: musicVolume,
+            loop: musicLoop,
+            isSaving: isSavingMusic,
+            playbackError,
+            onTogglePlay: handleToggleAudio,
+            onVolumeChange: handleVolumeChange,
+            onLoopChange: handleLoopChange,
+            onApplyUpload: handleApplyUpload,
+            onRemoveUpload: handleRemoveUpload,
+          }}
+          onClose={() => setOwnerPanelOpen(false)}
+          onSave={handleSaveDetails}
+        />
+      )}
     </div>
   );
 }

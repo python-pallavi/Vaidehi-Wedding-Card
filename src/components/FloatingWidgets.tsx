@@ -88,18 +88,24 @@ export function FloatingCountdownWidget({
 
 export function FloatingControls({
   isPlaying,
+  autoplayBlocked = false,
+  hasMusic = true,
   onToggleAudio,
   onOpenCustomizer,
   onOpenMusicSettings,
   activeSceneId,
   onNavigateScene,
+  showHostControls = false,
 }: {
   isPlaying: boolean;
+  autoplayBlocked?: boolean;
+  hasMusic?: boolean;
   onToggleAudio: () => void;
   onOpenCustomizer: () => void;
   onOpenMusicSettings: () => void;
   activeSceneId: string;
   onNavigateScene: (id: string) => void;
+  showHostControls?: boolean;
 }) {
   const activeItem = SCENE_NAV.find((s) => s.id === activeSceneId);
   const isLightScene = Boolean(activeItem?.isLight);
@@ -150,43 +156,62 @@ export function FloatingControls({
         })}
       </nav>
 
-      <div className="no-print fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-40 flex items-center gap-2 sm:gap-2.5">
-        <button
-          type="button"
-          onClick={onOpenCustomizer}
-          aria-label="Update family and venue details"
-          className="flex items-center gap-2 h-11 px-3 sm:px-3.5 rounded-full border border-[#d4af37]/45 bg-[#24070e]/90 backdrop-blur-md text-[#f2e4cc] text-xs tracking-wide hover:border-[#e8cc72] hover:text-[#e8cc72] transition-colors cursor-pointer shadow-lg"
-        >
-          <Settings2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span className="hidden sm:inline whitespace-nowrap">Family Details</span>
-        </button>
+      <div className="no-print fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 flex flex-col items-end gap-2">
+        {hasMusic && autoplayBlocked && !isPlaying && (
+          <button
+            type="button"
+            onClick={onToggleAudio}
+            className="flex items-center gap-2 rounded-full border border-[#f6e08e]/85 bg-[#2a0710]/94 backdrop-blur-md px-3.5 py-2 text-[11px] font-medium tracking-[0.06em] text-[#fae49d] shadow-[0_10px_28px_-6px_rgba(0,0,0,0.85)] hover:bg-[#3a0c16] transition-colors cursor-pointer"
+          >
+            <Volume2 className="w-3.5 h-3.5 text-[#f6e08e] shrink-0" aria-hidden="true" />
+            <span>Tap to enable music</span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={onOpenMusicSettings}
-          aria-label="Upload your music and open music controls"
-          className="flex items-center gap-2 h-11 px-3 sm:px-3.5 rounded-full border border-[#d4af37]/50 bg-[#24070e]/90 backdrop-blur-md text-[#f2e4cc] text-xs tracking-wide hover:border-[#e8cc72] hover:text-[#e8cc72] transition-colors cursor-pointer shadow-lg"
-        >
-          <Music2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span className="hidden sm:inline whitespace-nowrap">Upload Your Music</span>
-        </button>
+        <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-2.5">
+          {showHostControls && (
+            <>
+              <button
+                type="button"
+                onClick={onOpenCustomizer}
+                aria-label="Update family and venue details"
+                className="flex items-center gap-1.5 h-10 sm:h-11 px-3 sm:px-3.5 rounded-full border border-[#d4af37]/45 bg-[#24070e]/92 backdrop-blur-md text-[#f2e4cc] text-xs tracking-wide hover:border-[#e8cc72] hover:text-[#e8cc72] transition-colors cursor-pointer shadow-lg"
+              >
+                <Settings2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="whitespace-nowrap">Family Details</span>
+              </button>
 
-        <button
-          type="button"
-          onClick={onToggleAudio}
-          aria-label={isPlaying ? 'Pause wedding music' : 'Play wedding music'}
-          aria-pressed={isPlaying}
-          className="flex items-center justify-center gap-2 h-11 px-3.5 rounded-full border border-[#d4af37]/65 bg-[#24070e]/92 backdrop-blur-md text-[#e8cc72] text-xs tracking-wide hover:bg-[#3a0c16] hover:border-[#f3d985] transition-colors cursor-pointer shadow-[0_10px_28px_-6px_rgba(0,0,0,0.85)]"
-        >
-          {isPlaying ? (
-            <Volume2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-          ) : (
-            <VolumeX className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={onOpenMusicSettings}
+                aria-label="Manage wedding music"
+                className="flex items-center gap-1.5 h-10 sm:h-11 px-3 sm:px-3.5 rounded-full border border-[#e8cc72]/70 bg-[#2a0710]/94 backdrop-blur-md text-[#fae49d] text-xs tracking-wide hover:border-[#fff0b3] hover:bg-[#3a0d18] transition-colors cursor-pointer shadow-lg"
+              >
+                <Music2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="whitespace-nowrap">Manage Music</span>
+              </button>
+            </>
           )}
-          <span className="hidden sm:inline whitespace-nowrap">
-            {isPlaying ? 'Pause Music' : 'Play Music'}
-          </span>
-        </button>
+
+          {hasMusic && (
+            <button
+              type="button"
+              onClick={onToggleAudio}
+              aria-label={isPlaying ? 'Pause wedding music' : 'Play wedding music'}
+              aria-pressed={isPlaying}
+              className="flex items-center justify-center gap-2 h-10 sm:h-11 px-3.5 rounded-full border border-[#d4af37]/65 bg-[#24070e]/92 backdrop-blur-md text-[#e8cc72] text-xs tracking-wide hover:bg-[#3a0c16] hover:border-[#f3d985] transition-colors cursor-pointer shadow-[0_10px_28px_-6px_rgba(0,0,0,0.85)]"
+            >
+              {isPlaying ? (
+                <Volume2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+              ) : (
+                <VolumeX className="w-4 h-4 shrink-0" aria-hidden="true" />
+              )}
+              <span className="hidden sm:inline whitespace-nowrap">
+                {isPlaying ? 'Pause Music' : 'Play Music'}
+              </span>
+            </button>
+          )}
+        </div>
       </div>
 
       <span className="sr-only">
