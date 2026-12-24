@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Volume2, VolumeX, Settings2, Music2 } from 'lucide-react';
+import { Volume2, VolumeX, Settings2, Music2, Upload } from 'lucide-react';
 import { CONFIRMED_WEDDING, SCENE_NAV } from '../data/weddingData';
 import {
   formatCountdownDays,
@@ -93,6 +93,7 @@ export function FloatingControls({
   onToggleAudio,
   onOpenCustomizer,
   onOpenMusicSettings,
+  onUploadMusic,
   activeSceneId,
   onNavigateScene,
   showHostControls = false,
@@ -103,6 +104,7 @@ export function FloatingControls({
   onToggleAudio: () => void;
   onOpenCustomizer: () => void;
   onOpenMusicSettings: () => void;
+  onUploadMusic: () => void;
   activeSceneId: string;
   onNavigateScene: (id: string) => void;
   showHostControls?: boolean;
@@ -156,7 +158,7 @@ export function FloatingControls({
         })}
       </nav>
 
-      <div className="no-print fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 flex flex-col items-end gap-2">
+      <div className="no-print fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 flex flex-col items-end gap-2 max-w-[calc(100vw-2rem)]">
         {hasMusic && autoplayBlocked && !isPlaying && (
           <button
             type="button"
@@ -168,50 +170,69 @@ export function FloatingControls({
           </button>
         )}
 
-        <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-2.5">
-          {showHostControls && (
-            <>
+        {showHostControls && (
+          <div
+            role="region"
+            aria-label="Owner editing controls"
+            className="rounded-2xl border border-[#e8cc72]/60 bg-[#24070e]/95 backdrop-blur-md p-2.5 shadow-[0_14px_40px_-10px_rgba(0,0,0,0.88)]"
+          >
+            <div className="flex items-center justify-between gap-2 px-1 pb-2 mb-2 border-b border-[#d4af37]/25">
+              <span className="text-[10px] font-semibold tracking-[0.2em] uppercase text-[#e8cc72]">
+                Owner Edit Mode
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={onOpenMusicSettings}
+                aria-label="Change wedding music"
+                className="flex items-center gap-1.5 h-9 px-3 rounded-full border border-[#d4af37]/50 bg-[#1a0409]/90 text-[#f2e4cc] text-xs tracking-wide hover:border-[#e8cc72] hover:text-[#e8cc72] transition-colors cursor-pointer"
+              >
+                <Music2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="whitespace-nowrap">Change Music</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onUploadMusic}
+                aria-label="Upload wedding music"
+                className="flex items-center gap-1.5 h-9 px-3 rounded-full border border-[#f6e08e] bg-gradient-to-r from-[#8f6412] via-[#d8ad3b] to-[#8f6412] text-[#24050b] text-xs font-semibold tracking-wide hover:brightness-110 transition cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="whitespace-nowrap">Upload Music</span>
+              </button>
+
               <button
                 type="button"
                 onClick={onOpenCustomizer}
                 aria-label="Update family and venue details"
-                className="flex items-center gap-1.5 h-10 sm:h-11 px-3 sm:px-3.5 rounded-full border border-[#d4af37]/45 bg-[#24070e]/92 backdrop-blur-md text-[#f2e4cc] text-xs tracking-wide hover:border-[#e8cc72] hover:text-[#e8cc72] transition-colors cursor-pointer shadow-lg"
+                className="flex items-center gap-1.5 h-9 px-3 rounded-full border border-[#d4af37]/50 bg-[#1a0409]/90 text-[#f2e4cc] text-xs tracking-wide hover:border-[#e8cc72] hover:text-[#e8cc72] transition-colors cursor-pointer"
               >
-                <Settings2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <Settings2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span className="whitespace-nowrap">Family Details</span>
               </button>
+            </div>
+          </div>
+        )}
 
-              <button
-                type="button"
-                onClick={onOpenMusicSettings}
-                aria-label="Manage wedding music"
-                className="flex items-center gap-1.5 h-10 sm:h-11 px-3 sm:px-3.5 rounded-full border border-[#e8cc72]/70 bg-[#2a0710]/94 backdrop-blur-md text-[#fae49d] text-xs tracking-wide hover:border-[#fff0b3] hover:bg-[#3a0d18] transition-colors cursor-pointer shadow-lg"
-              >
-                <Music2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span className="whitespace-nowrap">Manage Music</span>
-              </button>
-            </>
-          )}
-
-          {hasMusic && (
-            <button
-              type="button"
-              onClick={onToggleAudio}
-              aria-label={isPlaying ? 'Pause wedding music' : 'Play wedding music'}
-              aria-pressed={isPlaying}
-              className="flex items-center justify-center gap-2 h-10 sm:h-11 px-3.5 rounded-full border border-[#d4af37]/65 bg-[#24070e]/92 backdrop-blur-md text-[#e8cc72] text-xs tracking-wide hover:bg-[#3a0c16] hover:border-[#f3d985] transition-colors cursor-pointer shadow-[0_10px_28px_-6px_rgba(0,0,0,0.85)]"
-            >
-              {isPlaying ? (
-                <Volume2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-              ) : (
-                <VolumeX className="w-4 h-4 shrink-0" aria-hidden="true" />
-              )}
-              <span className="hidden sm:inline whitespace-nowrap">
-                {isPlaying ? 'Pause Music' : 'Play Music'}
-              </span>
-            </button>
-          )}
-        </div>
+        {hasMusic && (
+          <button
+            type="button"
+            onClick={onToggleAudio}
+            aria-label={isPlaying ? 'Pause wedding music' : 'Play wedding music'}
+            aria-pressed={isPlaying}
+            className="flex items-center justify-center gap-2 h-10 sm:h-11 px-3.5 rounded-full border border-[#d4af37]/65 bg-[#24070e]/92 backdrop-blur-md text-[#e8cc72] text-xs tracking-wide hover:bg-[#3a0c16] hover:border-[#f3d985] transition-colors cursor-pointer shadow-[0_10px_28px_-6px_rgba(0,0,0,0.85)]"
+          >
+            {isPlaying ? (
+              <Volume2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <VolumeX className="w-4 h-4 shrink-0" aria-hidden="true" />
+            )}
+            <span className="whitespace-nowrap">
+              {isPlaying ? 'Pause Music' : 'Play Music'}
+            </span>
+          </button>
+        )}
       </div>
 
       <span className="sr-only">

@@ -1,11 +1,11 @@
 {
-  "enabled": false,
-  "fileName": null,
-  "ext": null,
-  "mimeType": null,
+  "enabled": true,
+  "fileName": "wedding-background-music.mp3.mp3",
+  "ext": "mp3",
+  "mimeType": "audio/mpeg",
   "size": null,
-  "url": null,
+  "url": "https://1d2a068c-vaidehiwedsaniruddha.pallavipathak884.workers.dev/uploads/wedding-background-music.mp3.mp3",
   "volume": 0.78,
   "loop": true,
-  "updatedAt": "2026-12-24T08:06:02.494Z"
+  "updatedAt": "2026-12-24T08:47:00.000Z"
 }

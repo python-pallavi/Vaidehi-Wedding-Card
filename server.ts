@@ -12,6 +12,7 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 const UPLOADS_DIR = path.resolve(__dirname, 'public', 'uploads');
 const DIST_UPLOADS_DIR = path.resolve(__dirname, 'dist', 'uploads');
 const SETTINGS_FILE = path.join(UPLOADS_DIR, 'music-settings.json');
+const DETAILS_FILE = path.join(UPLOADS_DIR, 'wedding-details.json');
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024; // 20 MB
 
 const ALLOWED_EXT_TO_MIME: Record<string, string> = {
@@ -31,6 +32,49 @@ interface StoredMusicSettings {
   volume: number;
   loop: boolean;
   updatedAt: string;
+}
+
+interface StoredWeddingDetails {
+  brideFather: string;
+  brideMother: string;
+  brideGrandparents: string;
+  groomFather: string;
+  groomMother: string;
+  groomGrandparents: string;
+  parkingInfo: string;
+  nearbyLandmark: string;
+  contactInfo: string;
+}
+
+const DEFAULT_DETAILS: StoredWeddingDetails = {
+  brideFather: 'Shyamkant Jahagirdar',
+  brideMother: 'Manali Jahagirdar',
+  brideGrandparents: '',
+  groomFather: 'Sanjay Tapkire',
+  groomMother: 'Dipal Tapkire',
+  groomGrandparents: '',
+  parkingInfo: '',
+  nearbyLandmark: '',
+  contactInfo: '',
+};
+
+function sanitizeText(value: unknown, fallback = '', maxLen = 140): string {
+  if (typeof value !== 'string') return fallback;
+  return value.replace(/\s+/g, ' ').trim().slice(0, maxLen);
+}
+
+function sanitizeDetails(raw: Partial<StoredWeddingDetails>): StoredWeddingDetails {
+  return {
+    brideFather: sanitizeText(raw.brideFather) || DEFAULT_DETAILS.brideFather,
+    brideMother: sanitizeText(raw.brideMother) || DEFAULT_DETAILS.brideMother,
+    brideGrandparents: sanitizeText(raw.brideGrandparents),
+    groomFather: sanitizeText(raw.groomFather) || DEFAULT_DETAILS.groomFather,
+    groomMother: sanitizeText(raw.groomMother) || DEFAULT_DETAILS.groomMother,
+    groomGrandparents: sanitizeText(raw.groomGrandparents),
+    parkingInfo: sanitizeText(raw.parkingInfo, '', 200),
+    nearbyLandmark: sanitizeText(raw.nearbyLandmark, '', 200),
+    contactInfo: sanitizeText(raw.contactInfo, '', 120),
+  };
 }
 
 function ensureUploadsDir(): void {
@@ -57,9 +101,29 @@ function syncUploadsToDist(): void {
     if (fs.existsSync(SETTINGS_FILE)) {
       fs.copyFileSync(SETTINGS_FILE, path.join(DIST_UPLOADS_DIR, 'music-settings.json'));
     }
+    if (fs.existsSync(DETAILS_FILE)) {
+      fs.copyFileSync(DETAILS_FILE, path.join(DIST_UPLOADS_DIR, 'wedding-details.json'));
+    }
   } catch {
     // Best-effort sync; primary persistence is always public/uploads
   }
+}
+
+function readDetails(): StoredWeddingDetails {
+  ensureUploadsDir();
+  try {
+    if (!fs.existsSync(DETAILS_FILE)) return DEFAULT_DETAILS;
+    const raw = fs.readFileSync(DETAILS_FILE, 'utf-8');
+    return sanitizeDetails(JSON.parse(raw) as Partial<StoredWeddingDetails>);
+  } catch {
+    return DEFAULT_DETAILS;
+  }
+}
+
+function writeDetails(next: StoredWeddingDetails): void {
+  ensureUploadsDir();
+  fs.writeFileSync(DETAILS_FILE, JSON.stringify(next, null, 2), 'utf-8');
+  syncUploadsToDist();
 }
 
 function defaultSettings(): StoredMusicSettings {
@@ -70,7 +134,7 @@ function defaultSettings(): StoredMusicSettings {
     mimeType: null,
     size: null,
     url: null,
-    volume: 0.72,
+    volume: 0.78,
     loop: true,
     updatedAt: new Date().toISOString(),
   };
@@ -90,7 +154,7 @@ function readSettings(): StoredMusicSettings {
       volume:
         typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)
           ? Math.max(0, Math.min(1, parsed.volume))
-          : 0.72,
+          : 0.78,
       loop: typeof parsed.loop === 'boolean' ? parsed.loop : true,
     };
   } catch {
@@ -100,6 +164,7 @@ function readSettings(): StoredMusicSettings {
 
 function isAudioFilePresent(settings: StoredMusicSettings): boolean {
   if (!settings.enabled || !settings.url) return false;
+  if (/^https?:\/\//i.test(settings.url)) return true;
   const cleanUrlPath = settings.url.split('?')[0];
   const baseName = path.basename(cleanUrlPath);
   if (!baseName) return false;
@@ -158,6 +223,21 @@ async function startServer(): Promise<void> {
   ensureUploadsDir();
   const app = express();
   app.disable('x-powered-by');
+
+  app.get('/api/details', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(readDetails());
+  });
+
+  app.put('/api/details', express.json({ limit: '32kb' }), (req, res) => {
+    try {
+      const clean = sanitizeDetails(req.body as Partial<StoredWeddingDetails>);
+      writeDetails(clean);
+      res.json(clean);
+    } catch {
+      res.status(500).json({ error: 'Could not save family details permanently.' });
+    }
+  });
 
   app.get('/api/music/status', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');

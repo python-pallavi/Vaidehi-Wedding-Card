@@ -28,6 +28,7 @@ interface PendingUpload {
 
 export interface ManageMusicSectionProps {
   active: boolean;
+  openPickerToken?: number;
   musicRecord: UploadedMusicRecord;
   isPlaying: boolean;
   volume: number;
@@ -43,6 +44,7 @@ export interface ManageMusicSectionProps {
 
 export function ManageMusicSection({
   active,
+  openPickerToken = 0,
   musicRecord,
   isPlaying,
   volume,
@@ -57,6 +59,7 @@ export function ManageMusicSection({
 }: ManageMusicSectionProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const previewAudioRef = useRef<HTMLAudioElement>(null);
+  const lastTokenRef = useRef(0);
 
   const [pending, setPending] = useState<PendingUpload | null>(null);
   const [previewPlaying, setPreviewPlaying] = useState(false);
@@ -81,6 +84,17 @@ export function ManageMusicSection({
       }
     }
   }, [active]);
+
+  useEffect(() => {
+    if (active && openPickerToken > 0 && openPickerToken !== lastTokenRef.current) {
+      lastTokenRef.current = openPickerToken;
+      const timer = window.setTimeout(() => {
+        fileInputRef.current?.click();
+      }, 60);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [active, openPickerToken]);
 
   const clearPending = () => {
     if (previewAudioRef.current) {
@@ -142,7 +156,7 @@ export function ManageMusicSection({
     try {
       await onApplyUpload(pending.file, pending.ext, pending.mimeType);
       clearPending();
-      setFeedback('Saved permanently to the invitation project and ready for all guests.');
+      setFeedback('Saved permanently to shared storage and ready for all guests.');
     } catch (err) {
       const msg =
         err instanceof Error && err.message
@@ -176,7 +190,7 @@ export function ManageMusicSection({
   const activeError =
     error ||
     (missingSavedFile
-      ? `The previously saved file "${musicRecord.fileName ?? 'audio'}" is missing from the project. Please upload your audio file again.`
+      ? `The previously saved file "${musicRecord.fileName ?? 'audio'}" is missing from permanent storage. Please upload your audio file again.`
       : playbackError);
 
   return (
@@ -185,7 +199,7 @@ export function ManageMusicSection({
         <div>
           <p className="font-marathi text-xs text-[#e8cc72]">संगीताची व्यवस्था</p>
           <h3 className="text-xs tracking-[0.2em] uppercase text-[#e8cc72] font-semibold mt-0.5">
-            Manage Music
+            Change &amp; Upload Music
           </h3>
           <p className="mt-1 text-xs leading-relaxed text-[#f2e4cc]/78">
             Upload one permanent background track (MP3, WAV, or M4A) for all wedding guests. Guests
@@ -230,7 +244,7 @@ export function ManageMusicSection({
           </div>
         </div>
 
-        {/* Primary Action Buttons: Preview / Upload / Replace / Remove */}
+        {/* Primary Action Buttons: Preview / Change Music / Upload Music / Remove */}
         <div className="flex flex-wrap items-center gap-2">
           {hasSavedTrack && !missingSavedFile && (
             <button
@@ -266,7 +280,7 @@ export function ManageMusicSection({
             {hasSavedTrack ? (
               <>
                 <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Replace</span>
+                <span>Change Music</span>
               </>
             ) : (
               <>

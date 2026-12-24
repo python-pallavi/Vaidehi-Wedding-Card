@@ -281,30 +281,79 @@ export const DEFAULT_CUSTOM_DETAILS: CustomWeddingDetails = {
   contactInfo: '',
 };
 
-const DETAILS_STORAGE_KEY = 'vaidehi_aniruddha_wedding_details_v3';
+export async function loadSharedCustomDetails(
+  isHostMode = false,
+): Promise<CustomWeddingDetails> {
+  const endpoints = isHostMode
+    ? ['/api/details', '/uploads/wedding-details.json']
+    : ['/uploads/wedding-details.json', '/api/details'];
 
-export function loadCustomDetails(): CustomWeddingDetails {
-  try {
-    const raw = window.localStorage.getItem(DETAILS_STORAGE_KEY);
-    if (!raw) return DEFAULT_CUSTOM_DETAILS;
-    const parsed = JSON.parse(raw) as Partial<CustomWeddingDetails>;
-    return {
-      ...DEFAULT_CUSTOM_DETAILS,
-      ...parsed,
-      brideFather: parsed.brideFather?.trim() ? parsed.brideFather : DEFAULT_CUSTOM_DETAILS.brideFather,
-      brideMother: parsed.brideMother?.trim() ? parsed.brideMother : DEFAULT_CUSTOM_DETAILS.brideMother,
-      groomFather: parsed.groomFather?.trim() ? parsed.groomFather : DEFAULT_CUSTOM_DETAILS.groomFather,
-      groomMother: parsed.groomMother?.trim() ? parsed.groomMother : DEFAULT_CUSTOM_DETAILS.groomMother,
-    };
-  } catch {
-    return DEFAULT_CUSTOM_DETAILS;
+  for (const endpoint of endpoints) {
+    try {
+      const res = await fetch(endpoint, { cache: 'no-store' });
+      if (!res.ok) continue;
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.includes('json')) continue;
+      const parsed = (await res.json()) as Partial<CustomWeddingDetails>;
+      return {
+        ...DEFAULT_CUSTOM_DETAILS,
+        ...parsed,
+        brideFather: parsed.brideFather?.trim()
+          ? parsed.brideFather
+          : DEFAULT_CUSTOM_DETAILS.brideFather,
+        brideMother: parsed.brideMother?.trim()
+          ? parsed.brideMother
+          : DEFAULT_CUSTOM_DETAILS.brideMother,
+        groomFather: parsed.groomFather?.trim()
+          ? parsed.groomFather
+          : DEFAULT_CUSTOM_DETAILS.groomFather,
+        groomMother: parsed.groomMother?.trim()
+          ? parsed.groomMother
+          : DEFAULT_CUSTOM_DETAILS.groomMother,
+      };
+    } catch {
+      // Try next endpoint
+    }
   }
+
+  return DEFAULT_CUSTOM_DETAILS;
 }
 
-export function saveCustomDetails(details: CustomWeddingDetails): void {
+export async function saveSharedCustomDetails(
+  details: CustomWeddingDetails,
+): Promise<CustomWeddingDetails> {
+  let res: Response;
   try {
-    window.localStorage.setItem(DETAILS_STORAGE_KEY, JSON.stringify(details));
+    res = await fetch('/api/details', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(details),
+    });
   } catch {
-    // Ignore storage quota errors
+    throw new Error(
+      'Unable to save family details permanently. Please verify your server or Cloudflare KV storage connection and try again.',
+    );
   }
+
+  let payload: (Partial<CustomWeddingDetails> & { error?: string }) | null = null;
+  try {
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (contentType.includes('json')) {
+      payload = (await res.json()) as Partial<CustomWeddingDetails> & { error?: string };
+    }
+  } catch {
+    payload = null;
+  }
+
+  if (!res.ok) {
+    throw new Error(
+      payload?.error ||
+        'Could not save family details permanently to shared storage. On Cloudflare Workers, make sure the WEDDING_KV namespace binding is connected.',
+    );
+  }
+
+  return {
+    ...DEFAULT_CUSTOM_DETAILS,
+    ...payload,
+  };
 }

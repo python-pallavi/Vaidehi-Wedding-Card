@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CustomWeddingDetails,
+  DEFAULT_CUSTOM_DETAILS,
   SCENE_NAV,
-  loadCustomDetails,
-  saveCustomDetails,
+  loadSharedCustomDetails,
+  saveSharedCustomDetails,
 } from './data/weddingData';
 import { weddingAudio } from './utils/audio';
 import {
   AllowedAudioExt,
+  DEFAULT_MUSIC_SETTINGS,
+  PERMANENT_WEDDING_MUSIC_RECORD,
   UploadedMusicRecord,
   loadActiveMusicRecord,
-  loadLocalMusicSettings,
   persistMusicSettings,
   removeUploadedWeddingMusic,
   saveUploadedWeddingMusic,
@@ -25,20 +27,18 @@ import { SceneClosing } from './components/SceneClosing';
 import { CustomizerDrawer, OwnerEditFocusSection } from './components/CustomizerDrawer';
 import { GrandOpeningOverlay } from './components/GrandOpeningOverlay';
 
-const INITIAL_LOCAL_MUSIC = loadLocalMusicSettings();
-
-const EMPTY_MUSIC_RECORD: UploadedMusicRecord = {
-  enabled: false,
-  fileName: null,
-  ext: null,
-  mimeType: null,
-  size: null,
-  url: null,
-  volume: INITIAL_LOCAL_MUSIC.volume,
-  loop: INITIAL_LOCAL_MUSIC.loop,
-  source: 'default',
-  fileMissing: false,
-};
+function detectEditMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (new URLSearchParams(window.location.search).get('edit') === 'true') {
+    return true;
+  }
+  const hash = window.location.hash || '';
+  const queryIndex = hash.indexOf('?');
+  if (queryIndex !== -1) {
+    return new URLSearchParams(hash.slice(queryIndex)).get('edit') === 'true';
+  }
+  return false;
+}
 
 export default function App() {
   const [isPlaying, setIsPlaying] = useState(false);
@@ -46,22 +46,20 @@ export default function App() {
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [activeSceneId, setActiveSceneId] = useState('opening');
   const [ownerPanelOpen, setOwnerPanelOpen] = useState(false);
-  const [ownerPanelSection, setOwnerPanelSection] = useState<OwnerEditFocusSection>('family');
+  const [ownerPanelSection, setOwnerPanelSection] = useState<OwnerEditFocusSection>('music');
+  const [uploadPickerToken, setUploadPickerToken] = useState(0);
   const [isSavingMusic, setIsSavingMusic] = useState(false);
-  const [musicVolume, setMusicVolume] = useState(INITIAL_LOCAL_MUSIC.volume);
-  const [musicLoop, setMusicLoop] = useState(INITIAL_LOCAL_MUSIC.loop);
-  const [isHostMode] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    return new URLSearchParams(window.location.search).get('edit') === 'true';
-  });
-  const [musicRecord, setMusicRecord] = useState<UploadedMusicRecord>(EMPTY_MUSIC_RECORD);
+  const [musicVolume, setMusicVolume] = useState(DEFAULT_MUSIC_SETTINGS.volume);
+  const [musicLoop, setMusicLoop] = useState(DEFAULT_MUSIC_SETTINGS.loop);
+  const [isHostMode] = useState(detectEditMode);
+  const [musicRecord, setMusicRecord] = useState<UploadedMusicRecord>(
+    PERMANENT_WEDDING_MUSIC_RECORD,
+  );
+  const [customDetails, setCustomDetails] = useState<CustomWeddingDetails>(DEFAULT_CUSTOM_DETAILS);
   const guestPausedRef = useRef(false);
 
-  const [customDetails, setCustomDetails] = useState<CustomWeddingDetails>(() =>
-    loadCustomDetails(),
-  );
-
-  // Sync live audio play/pause, autoplay-blocked & error state
+  // Sync live audio play/pause, autoplay-blocked & error state.
+  // Never call weddingAudio.stop() in cleanup so re-renders or remounts cannot stop playback.
   useEffect(() => {
     const unsubscribe = weddingAudio.subscribe((snap) => {
       setIsPlaying(snap.playing);
@@ -70,13 +68,28 @@ export default function App() {
     });
     return () => {
       unsubscribe();
-      weddingAudio.stop();
     };
   }, []);
 
-  // Load permanent owner music configuration & attempt automatic playback
+  // Load shared family & venue details from server / Cloudflare KV (zero localStorage)
   useEffect(() => {
     let active = true;
+    void loadSharedCustomDetails(isHostMode).then((loaded) => {
+      if (active) setCustomDetails(loaded);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isHostMode]);
+
+  // Load permanent owner music configuration & attempt automatic playback once without reloading active music
+  useEffect(() => {
+    let active = true;
+    // Start attempting autoplay immediately on the confirmed single audio source
+    if (!guestPausedRef.current) {
+      void weddingAudio.tryAutoplay();
+    }
+
     void loadActiveMusicRecord(isHostMode).then((record) => {
       if (!active) return;
       setMusicRecord(record);
@@ -86,11 +99,12 @@ export default function App() {
       weddingAudio.setLoop(record.loop);
 
       if (record.enabled && record.url && !record.fileMissing) {
-        weddingAudio.setTrackUrl(record.url, false);
-        if (!guestPausedRef.current) {
+        // setTrackUrl is a safe no-op if the normalized URL already matches the active track
+        weddingAudio.setTrackUrl(record.url, true);
+        if (!weddingAudio.isPlaying() && !guestPausedRef.current) {
           void weddingAudio.tryAutoplay();
         }
-      } else {
+      } else if (!record.enabled) {
         weddingAudio.setTrackUrl(null, false);
       }
     });
@@ -176,7 +190,9 @@ export default function App() {
     (next: number) => {
       setMusicVolume(next);
       weddingAudio.setVolume(next);
-      void persistMusicSettings({ volume: next, loop: musicLoop });
+      void persistMusicSettings({ volume: next, loop: musicLoop }).then((res) => {
+        if (!res.ok && res.error) setPlaybackError(res.error);
+      });
     },
     [musicLoop],
   );
@@ -185,7 +201,9 @@ export default function App() {
     (next: boolean) => {
       setMusicLoop(next);
       weddingAudio.setLoop(next);
-      void persistMusicSettings({ volume: musicVolume, loop: next });
+      void persistMusicSettings({ volume: musicVolume, loop: next }).then((res) => {
+        if (!res.ok && res.error) setPlaybackError(res.error);
+      });
     },
     [musicVolume],
   );
@@ -224,14 +242,17 @@ export default function App() {
     }
   }, [musicVolume, musicLoop]);
 
-  const handleSaveDetails = useCallback((next: CustomWeddingDetails) => {
-    setCustomDetails(next);
-    saveCustomDetails(next);
+  const handleSaveDetails = useCallback(async (next: CustomWeddingDetails) => {
+    const saved = await saveSharedCustomDetails(next);
+    setCustomDetails(saved);
   }, []);
 
-  const openOwnerPanel = useCallback((section: OwnerEditFocusSection) => {
+  const openOwnerPanel = useCallback((section: OwnerEditFocusSection, triggerUpload = false) => {
     setOwnerPanelSection(section);
     setOwnerPanelOpen(true);
+    if (triggerUpload) {
+      setUploadPickerToken((prev) => prev + 1);
+    }
   }, []);
 
   const hasPlayableMusic = Boolean(musicRecord.enabled && musicRecord.url && !musicRecord.fileMissing);
@@ -244,7 +265,7 @@ export default function App() {
       {/* Persistent Upper-Right Real-Time IST Countdown */}
       <FloatingCountdownWidget onJumpToDetails={() => scrollToScene('details')} />
 
-      {/* Right-Edge Slide Navigation & Audio Toggle (edit buttons hidden from public view) */}
+      {/* Right-Edge Slide Navigation & Owner Editing Panel (strictly gated to ?edit=true) */}
       <FloatingControls
         isPlaying={isPlaying}
         autoplayBlocked={autoplayBlocked}
@@ -252,6 +273,7 @@ export default function App() {
         onToggleAudio={handleToggleAudio}
         onOpenCustomizer={() => openOwnerPanel('family')}
         onOpenMusicSettings={() => openOwnerPanel('music')}
+        onUploadMusic={() => openOwnerPanel('music', true)}
         activeSceneId={activeSceneId}
         onNavigateScene={scrollToScene}
         showHostControls={isHostMode}
@@ -283,6 +305,7 @@ export default function App() {
           initialSection={ownerPanelSection}
           details={customDetails}
           musicProps={{
+            openPickerToken: uploadPickerToken,
             musicRecord,
             isPlaying,
             volume: musicVolume,

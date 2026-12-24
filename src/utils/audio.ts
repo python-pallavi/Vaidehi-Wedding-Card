@@ -1,17 +1,37 @@
 /**
- * Permanent owner-controlled background wedding music player + cast-brass Mandir Ghanti bell.
+ * Single shared background wedding music player + cast-brass Mandir Ghanti bell.
  *
- * - Plays ONLY the single permanent audio track uploaded by the invitation owner.
- * - Zero built-in/synthesized background music fallback.
- * - Single persistent HTMLAudioElement so playback continues seamlessly across
- *   the opening curtains, all slides, rituals, and the final flower blessing shower.
- * - Automatically ducks background volume softly whenever the temple bell rings.
+ * - Uses ONE persistent HTMLAudioElement across the entire app lifetime (stored on window
+ *   so duplicate instances can never be created across re-renders or module reloads).
+ * - Uses ONLY the confirmed working Cloudflare Workers MP3 URL (zero old/fallback audio).
+ * - Never restarts, reloads, or pauses playback when slides change, curtains open,
+ *   animations run, or React effects clean up.
+ * - Loops continuously and ducks volume smoothly only during the temple bell sound effect.
  */
+
+import { PERMANENT_WEDDING_MUSIC_URL } from './musicStorage';
 
 export interface AudioPlaybackSnapshot {
   playing: boolean;
   autoplayBlocked: boolean;
   error: string | null;
+}
+
+declare global {
+  interface Window {
+    __VAIDEHI_ANIRUDDHA_WEDDING_AUDIO__?: HTMLAudioElement;
+    __VAIDEHI_ANIRUDDHA_AUDIO_ENGINE__?: RoyalWeddingAudio;
+  }
+}
+
+function normalizeUrl(url: string | null): string | null {
+  if (!url) return null;
+  if (typeof window === 'undefined') return url;
+  try {
+    return new URL(url, window.location.href).href;
+  } catch {
+    return url;
+  }
 }
 
 class RoyalWeddingAudio {
@@ -20,9 +40,12 @@ class RoyalWeddingAudio {
   private lastBellAt = 0;
 
   private audioEl: HTMLAudioElement | null = null;
-  private trackUrl: string | null = null;
+  private listenersBound = false;
+  private trackUrl: string | null = PERMANENT_WEDDING_MUSIC_URL;
   private playing = false;
   private autoplayBlocked = false;
+  private userPaused = false;
+  private playInFlight = false;
   private error: string | null = null;
   private volume = 0.78;
   private loopEnabled = true;
@@ -83,6 +106,14 @@ class RoyalWeddingAudio {
     return convolver;
   }
 
+  public getTrackUrl(): string | null {
+    return this.trackUrl;
+  }
+
+  public getAudioElement(): HTMLAudioElement | null {
+    return this.ensureAudioElement();
+  }
+
   public getSnapshot(): AudioPlaybackSnapshot {
     return {
       playing: this.playing,
@@ -106,11 +137,25 @@ class RoyalWeddingAudio {
 
   private ensureAudioElement(): HTMLAudioElement | null {
     if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+
     if (!this.audioEl) {
-      const el = new Audio();
+      const existing = window.__VAIDEHI_ANIRUDDHA_WEDDING_AUDIO__;
+      const el = existing ?? new Audio();
+      window.__VAIDEHI_ANIRUDDHA_WEDDING_AUDIO__ = el;
+      this.audioEl = el;
+    }
+
+    const el = this.audioEl;
+    if (!this.listenersBound) {
+      this.listenersBound = true;
       el.preload = 'auto';
       el.loop = this.loopEnabled;
       el.volume = Math.max(0, Math.min(1, this.volume * this.duckFactor));
+
+      const targetHref = normalizeUrl(this.trackUrl);
+      if (targetHref && el.src !== targetHref) {
+        el.src = this.trackUrl!;
+      }
 
       el.addEventListener('playing', () => {
         this.playing = true;
@@ -119,7 +164,20 @@ class RoyalWeddingAudio {
         this.emitState();
       });
 
+      el.addEventListener('play', () => {
+        if (!this.playing) {
+          this.playing = true;
+          this.autoplayBlocked = false;
+          this.error = null;
+          this.emitState();
+        }
+      });
+
       el.addEventListener('pause', () => {
+        // Ignore transient pause fired at track boundary while auto-looping
+        if (el.ended && this.loopEnabled && !this.userPaused && this.trackUrl) {
+          return;
+        }
         if (this.playing) {
           this.playing = false;
           this.emitState();
@@ -127,10 +185,16 @@ class RoyalWeddingAudio {
       });
 
       el.addEventListener('ended', () => {
-        if (!el.loop) {
-          this.playing = false;
-          this.emitState();
+        if (this.loopEnabled && !this.userPaused && this.trackUrl) {
+          el.currentTime = 0;
+          void el.play().catch(() => {
+            this.playing = false;
+            this.emitState();
+          });
+          return;
         }
+        this.playing = false;
+        this.emitState();
       });
 
       el.addEventListener('error', () => {
@@ -138,14 +202,13 @@ class RoyalWeddingAudio {
           this.playing = false;
           this.autoplayBlocked = false;
           this.error =
-            'The saved background music file could not be loaded. Please upload or replace it in Edit Invitation mode.';
+            'The background music file could not be loaded. Please check the audio URL or upload a replacement in Owner Edit Mode.';
           this.emitState();
         }
       });
-
-      this.audioEl = el;
     }
-    return this.audioEl;
+
+    return el;
   }
 
   private applyEffectiveVolume(): void {
@@ -183,8 +246,8 @@ class RoyalWeddingAudio {
   }
 
   /**
-   * Smoothly lowers background music volume during important ritual sound effects
-   * (such as the temple bell) and gently restores it afterward.
+   * Smoothly lowers background music volume during the temple bell sound effect
+   * and gently restores it afterward without ever pausing playback.
    */
   public duckBackgroundMusic(holdMs = 2400, duckTo = 0.22): void {
     if (!this.playing) return;
@@ -218,24 +281,35 @@ class RoyalWeddingAudio {
     return this.loopEnabled;
   }
 
+  /**
+   * Updates the active audio source ONLY when the URL actually changes.
+   * Never pauses, reloads, or resets playback if the normalized URL is identical.
+   */
   public setTrackUrl(url: string | null, resumeIfPlaying = true): void {
-    const wasPlaying = this.playing;
-    if (this.trackUrl === url) return;
+    const currentNorm = normalizeUrl(this.trackUrl);
+    const nextNorm = normalizeUrl(url);
+    if (currentNorm === nextNorm) {
+      // Keep the existing audio instance running uninterrupted
+      return;
+    }
 
+    const wasPlaying = this.playing || Boolean(this.audioEl && !this.audioEl.paused);
     this.trackUrl = url;
     this.error = null;
     const el = this.ensureAudioElement();
     if (!el) return;
 
     if (url) {
-      el.pause();
-      el.src = url;
-      el.loop = this.loopEnabled;
-      el.volume = Math.max(0, Math.min(1, this.volume * this.duckFactor));
-      el.load();
-      if (wasPlaying && resumeIfPlaying) {
+      if (el.src !== nextNorm) {
+        el.pause();
+        el.src = url;
+        el.loop = this.loopEnabled;
+        el.volume = Math.max(0, Math.min(1, this.volume * this.duckFactor));
+        el.load();
+      }
+      if (wasPlaying && resumeIfPlaying && !this.userPaused) {
         void this.start();
-      } else {
+      } else if (!wasPlaying) {
         this.playing = false;
         this.emitState();
       }
@@ -254,23 +328,25 @@ class RoyalWeddingAudio {
   }
 
   /**
-   * Attempts automatic playback on page load.
-   * Reports cleanly if browser autoplay policy blocks sound before user interaction.
+   * Attempts automatic playback on page load without recreating or reloading the audio element.
    */
   public async tryAutoplay(): Promise<'playing' | 'blocked' | 'missing' | 'error'> {
     if (!this.trackUrl) return 'missing';
-    if (this.playing) return 'playing';
+    if (this.userPaused) return 'blocked';
 
     const el = this.ensureAudioElement();
     if (!el) return 'error';
+    if (!el.paused && this.playing) return 'playing';
+    if (this.playInFlight) return 'playing';
 
     el.loop = this.loopEnabled;
     el.volume = Math.max(0, Math.min(1, this.volume * this.duckFactor));
-    const resolved = new URL(this.trackUrl, window.location.href).href;
-    if (el.src !== resolved) {
+    const resolved = normalizeUrl(this.trackUrl);
+    if (resolved && el.src !== resolved) {
       el.src = this.trackUrl;
     }
 
+    this.playInFlight = true;
     try {
       await el.play();
       this.playing = true;
@@ -286,17 +362,22 @@ class RoyalWeddingAudio {
         this.emitState();
         return 'blocked';
       }
+      if (name === 'AbortError') {
+        // Play was superseded by another play() call on the same element — do not error out
+        return !el.paused ? 'playing' : 'blocked';
+      }
       this.playing = false;
       this.autoplayBlocked = false;
       this.error =
-        'The saved background music file could not be loaded. Please check or replace it in Edit Invitation mode.';
+        'The background music file could not be loaded. Please check the audio URL or upload a replacement in Owner Edit Mode.';
       this.emitState();
       return 'error';
+    } finally {
+      this.playInFlight = false;
     }
   }
 
   public start(): boolean {
-    if (this.playing) return true;
     if (!this.trackUrl) {
       this.error = 'No background music file is currently configured.';
       this.emitState();
@@ -306,13 +387,26 @@ class RoyalWeddingAudio {
     const el = this.ensureAudioElement();
     if (!el) return false;
 
+    this.userPaused = false;
+
+    // Never restart if already playing or a play() call is already in flight
+    if (!el.paused || this.playInFlight) {
+      if (!this.playing && !el.paused) {
+        this.playing = true;
+        this.autoplayBlocked = false;
+        this.emitState();
+      }
+      return true;
+    }
+
     el.loop = this.loopEnabled;
     el.volume = Math.max(0, Math.min(1, this.volume * this.duckFactor));
-    const resolved = new URL(this.trackUrl, window.location.href).href;
-    if (el.src !== resolved) {
+    const resolved = normalizeUrl(this.trackUrl);
+    if (resolved && el.src !== resolved) {
       el.src = this.trackUrl;
     }
 
+    this.playInFlight = true;
     const promise = el.play();
     if (promise !== undefined) {
       promise
@@ -324,20 +418,27 @@ class RoyalWeddingAudio {
         })
         .catch((err: unknown) => {
           const name = err instanceof Error ? err.name : '';
+          if (name === 'AbortError') return;
           this.playing = false;
           if (name === 'NotAllowedError') {
             this.autoplayBlocked = true;
           } else {
             this.error =
-              'The saved background music file could not be loaded. Please upload or replace it in Edit Invitation mode.';
+              'The background music file could not be loaded. Please check the audio URL or upload a replacement in Owner Edit Mode.';
           }
           this.emitState();
+        })
+        .finally(() => {
+          this.playInFlight = false;
         });
+    } else {
+      this.playInFlight = false;
     }
     return true;
   }
 
   public stop(): void {
+    this.userPaused = true;
     if (this.audioEl && !this.audioEl.paused) {
       this.audioEl.pause();
     }
@@ -347,7 +448,7 @@ class RoyalWeddingAudio {
   }
 
   public toggle(): boolean {
-    if (this.playing) {
+    if (this.playing || (this.audioEl && !this.audioEl.paused)) {
       this.stop();
       return false;
     }
@@ -355,7 +456,7 @@ class RoyalWeddingAudio {
   }
 
   public isPlaying(): boolean {
-    return this.playing;
+    return this.playing || Boolean(this.audioEl && !this.audioEl.paused);
   }
 
   /**
@@ -445,4 +546,13 @@ class RoyalWeddingAudio {
   }
 }
 
-export const weddingAudio = new RoyalWeddingAudio();
+export const weddingAudio: RoyalWeddingAudio =
+  typeof window !== 'undefined' && window.__VAIDEHI_ANIRUDDHA_AUDIO_ENGINE__
+    ? window.__VAIDEHI_ANIRUDDHA_AUDIO_ENGINE__
+    : (() => {
+        const instance = new RoyalWeddingAudio();
+        if (typeof window !== 'undefined') {
+          window.__VAIDEHI_ANIRUDDHA_AUDIO_ENGINE__ = instance;
+        }
+        return instance;
+      })();
