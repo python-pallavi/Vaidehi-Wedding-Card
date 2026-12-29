@@ -3,6 +3,7 @@ import {
   CONFIRMED_WEDDING,
   CustomWeddingDetails,
   FAMILY_PHOTOS,
+  getPhotoById,
 } from '../data/weddingData';
 import { CornerFiligree, GoldDivider, SafeImage } from './Ornaments';
 
@@ -99,12 +100,13 @@ export function SceneFamilies({
   customDetails: CustomWeddingDetails;
 }) {
   const prefersReduced = useReducedMotion();
+  const unionHandsPhoto = getPhotoById('hands-rings-va');
 
   return (
     <section
       id="families"
       aria-label="Parents and Family"
-      className="relative min-h-[100svh] w-full overflow-hidden py-20 sm:py-24 bg-[#23060d] peshwai-lattice flex items-center"
+      className="relative min-h-[100svh] w-full overflow-hidden py-16 sm:py-20 bg-[#23060d] peshwai-lattice flex items-center"
     >
       <div className="relative z-10 mx-auto max-w-6xl w-full px-6 sm:px-10">
         <div className="text-center max-w-3xl mx-auto">
@@ -121,14 +123,14 @@ export function SceneFamilies({
           </p>
         </div>
 
-        <div className="mt-10 grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-10">
+        <div className="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-10">
           {/* Bride's Parents */}
           <motion.div
             initial={prefersReduced ? false : { opacity: 0, y: 20 }}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, amount: 0.2 }}
             transition={{ duration: 0.75 }}
-            className="relative royal-frame-border bg-[#2b0811]/78 px-6 sm:px-10 py-10 text-center"
+            className="relative royal-frame-border bg-[#2b0811]/78 px-6 sm:px-10 py-8 sm:py-9 text-center"
           >
             <CornerFiligree position="tl" />
             <CornerFiligree position="tr" />
@@ -180,7 +182,7 @@ export function SceneFamilies({
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, amount: 0.2 }}
             transition={{ duration: 0.75, delay: 0.1 }}
-            className="relative royal-frame-border bg-[#2b0811]/78 px-6 sm:px-10 py-10 text-center"
+            className="relative royal-frame-border bg-[#2b0811]/78 px-6 sm:px-10 py-8 sm:py-9 text-center"
           >
             <CornerFiligree position="tl" />
             <CornerFiligree position="tr" />
@@ -226,6 +228,51 @@ export function SceneFamilies({
             )}
           </motion.div>
         </div>
+
+        {/* Visual Union Bridge: Engagement Hands & VA Mehendi connecting both families */}
+        <motion.div
+          initial={prefersReduced ? false : { opacity: 0, y: 18 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.2 }}
+          transition={{ duration: 0.8, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
+          className="mt-10 sm:mt-12 flex flex-col items-center text-center"
+        >
+          <div className="flex w-full max-w-4xl items-center justify-center gap-4 sm:gap-7">
+            <div aria-hidden="true" className="hidden sm:flex flex-1 items-center gap-2">
+              <span className="h-px flex-1 bg-gradient-to-r from-transparent via-[#d4af37]/45 to-[#e8cc72]/80" />
+              <span className="h-1.5 w-1.5 rotate-45 bg-[#e8cc72]/85" />
+            </div>
+
+            <figure className="relative mx-auto w-full max-w-[340px] sm:max-w-[390px] border border-[#e8cc72]/70 bg-[#1b050a] p-1.5 shadow-[0_24px_60px_-18px_rgba(0,0,0,0.85)]">
+              <CornerFiligree position="tl" className="z-10 !w-5 !h-5" />
+              <CornerFiligree position="tr" className="z-10 !w-5 !h-5" />
+              <CornerFiligree position="bl" className="z-10 !w-5 !h-5" />
+              <CornerFiligree position="br" className="z-10 !w-5 !h-5" />
+              <div className="aspect-[1600/1287] w-full overflow-hidden border border-[#d4af37]/30 bg-[#1b050a]">
+                <SafeImage
+                  src={unionHandsPhoto.src}
+                  alt={unionHandsPhoto.alt}
+                  className="h-full w-full object-cover object-center"
+                  fallbackTitle={unionHandsPhoto.caption}
+                />
+              </div>
+            </figure>
+
+            <div aria-hidden="true" className="hidden sm:flex flex-1 items-center gap-2">
+              <span className="h-1.5 w-1.5 rotate-45 bg-[#e8cc72]/85" />
+              <span className="h-px flex-1 bg-gradient-to-l from-transparent via-[#d4af37]/45 to-[#e8cc72]/80" />
+            </div>
+          </div>
+
+          <div className="mt-4">
+            <p className="font-marathi text-base sm:text-lg text-[#e8cc72]">
+              {unionHandsPhoto.marathiCaption}
+            </p>
+            <p className="mt-1 text-[10px] sm:text-[11px] tracking-[0.24em] uppercase text-[#f2e4cc]/80">
+              {CONFIRMED_WEDDING.brideLast} &amp; {CONFIRMED_WEDDING.groomLast} · One Promise
+            </p>
+          </div>
+        </motion.div>
       </div>
     </section>
   );

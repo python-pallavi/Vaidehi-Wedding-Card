@@ -110,6 +110,13 @@ export const COUPLE_PHOTOS: WeddingPhoto[] = [
     marathiCaption: 'हातात हात, आयुष्यभराची साथ',
   },
   {
+    id: 'hands-rings-va',
+    src: '/assets/aistudio/WhatsApp_Image_2026-12-29_at_5.39.27_PM__1__ba9d8fe5.jpeg',
+    alt: 'Close-up of Vaidehi and Aniruddha holding hands wearing their engagement rings with V and A monogram mehendi',
+    caption: 'Two Families, One Promise',
+    marathiCaption: 'हातात हात, आयुष्यभराची साथ',
+  },
+  {
     id: 'cake-va',
     src: '/assets/aistudio/WhatsApp_Image_2026-12-23_at_4.26.46_PM__2__b08172f1.jpeg',
     alt: 'Vaidehi and Aniruddha smiling behind their floral engagement cake framed by marigold and rose petal initials V and A',
